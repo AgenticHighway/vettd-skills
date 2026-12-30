@@ -108,7 +108,7 @@ an `A`, though both show as `info`. Fix these:
 
 | Cause | Example ruleId | Category | Fix |
 |---|---|---|---|
-| Flagged external URL | VTD-0088 | security | Put the needed content inside the skill, or drop the link. Pinning to a commit or version is good practice for a link you keep, but does not clear this finding. Keeping a flagged link means `B` at best, so accept it knowingly. One finding can cover several links (`detail` lists the sites) and stays until none of them is flagged |
+| Flagged external URL | VTD-0088 | security | Put the needed content inside the skill, or drop the link. Pinning to a commit or version is good practice for a link you keep, but does not clear this finding. A flagged link you keep still counts toward the grade at the severity shown, so accept it knowingly. One finding can cover several links (`detail` lists the sites) and stays until none of them is flagged |
 | Script run straight from a URL whose content can change (such as `uv run` on a branch link) | VTD-0126 | security | Ship the script inside the skill, or pin the URL to the full SHA of a commit you have checked, on GitHub or GitLab. In a URL, a tag or short SHA is not enough. Pinning clears this rule, but VTD-0088 can still flag the link |
 | Cloud instance metadata endpoint probed | VTD-0029 | security | Remove the probe entirely — a skill has no legitimate reason to read cloud metadata endpoints; this is a known credential-theft vector and fires as `critical` |
 | Tools declared that the skill never uses | — | good practice | Drop them. Installers read the tool list, so name only the tools the skill actually calls, never a wildcard |
