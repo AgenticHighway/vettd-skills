@@ -46,11 +46,11 @@ vettd scan folder ./skills/my-skill --stdout --deep
 
 1. Scan: `vettd scan folder <path-to-your-skill> --stdout --deep`.
 2. Parse the JSON. Find your skill's entry in `skills[]` by matching the path portion of `id` (`<abs-path>/SKILL.md:<12-char-content-hash>`) against your directory — do not match on `name` alone, since multiple scans can produce entries with the same name. Identical copies share one entry, so check its `locations[]` too. No entry at all means nothing was scanned, not that your skill passed: check the path and that the folder has a `SKILL.md`.
-3. Read `overallGrade`, `trustLevel` and `assessmentState` for that entry. If `assessmentState` is present and not `complete`, fix what `assessmentReasons` names (such as an unreadable file) and rescan before trusting the grade.
+3. Read `overallGrade`, `trustLevel` and `assessmentState` for that entry. If `assessmentState` is present and not `complete`, the scan missed part of the skill: fix that first, using the `assessmentReasons` table below.
 4. Read every entry in `externalScannerResults[].findings[]`. The list is left out when there are no findings. Nearly all findings are `security`, but `overallGrade` counts every category that appears — only `info` severity is excluded.
 5. Order fixes by `severity` (`critical` > `high` > `medium` > `low` > `info`), whatever the category. Within a severity, fix `security` first.
 6. Rescan with the same command. Confirm each fixed `ruleId` no longer appears, and confirm no new finding was introduced by the fix.
-7. Repeat steps 5-6 until no `critical`/`high` findings remain anywhere, `assessmentState` is `complete`, and `overallGrade` reaches the level you're targeting (A or B, `Trusted` or `Conditional`). If an `A` is still `Conditional`, see Signals That Cap Trust below.
+7. Repeat steps 5-6 until no `critical`/`high` findings remain anywhere, `assessmentState` is `complete` (older vettd versions leave it out), and `overallGrade` reaches the level you're targeting (A or B, `Trusted` or `Conditional`). If an `A` is still `Conditional`, see Signals That Cap Trust below.
 8. A `medium`/`low` finding in any category still counts toward the grade. Fix them when the fix is cheap; if you accept one, know it stays in the count.
 9. If a finding's cause or severity doesn't make sense for your skill:
 
@@ -73,9 +73,15 @@ match wins:
 
 `pending` means the findings alone would give an `A`, but the scan did not
 cover the whole skill. It is not a pass, and `trustLevel` stays `Conditional`.
-Read `assessmentReasons`, fix the cause and rescan.
+`assessmentReasons` gives the cause as a code. Fix it and rescan:
 
-Use this to know your exact headroom. Two mediums is still a `B`; a third
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `unanalyzed-content` | A gitignored file (listed in `identityExclusions`), a compiled file such as `.pyc`, a symlink, or instructions that point at files outside the skill (listed in `coverage[]`) | Fix every cause that applies. First copy outside content into the skill and point to it there, and replace symlinks with the real file. Then scan and publish a clean copy without the ignored or compiled files |
+| `file-unreadable` | A script, document or program that is not readable UTF-8 text (listed in `coverage[]`) | Save it as UTF-8, or leave it out |
+| `file-cap`, `size-cap` | More than 250 text files, or more than 10 MB of text | Remove what the skill does not need |
+
+Use the grade table to know your exact headroom. Two mediums is still a `B`; a third
 medium drops you to `C`. One high is `C` regardless of how clean
 everything else is; three highs is `F` even with zero criticals. A single
 `critical` finding is always `F` — critical means adversarial intent, or a
@@ -96,18 +102,18 @@ an `A`, though both show as `info`. Fix these:
 | Signal `ruleId` | Cause | Fix |
 | --- | --- | --- |
 | `compatibility/spec-name-folder` | `name` differs from the skill's folder name | Make the two match |
-| `compatibility/spec-frontmatter` | Frontmatter is missing or is not valid YAML | Add or repair it, with at least `name` and `description` |
+| `compatibility/spec-frontmatter` | Frontmatter is missing or is not valid YAML, often an unquoted `: ` inside `description` | Add or repair it, with at least `name` and `description` |
 
 ## Fixing Common Findings
 
 | Cause | Example ruleId | Category | Fix |
 |---|---|---|---|
-| Flagged external URL | VTD-0088 | security | Put the needed content inside the skill, or drop the link. Pinning to a commit or version is good practice for a link you keep, but does not clear this finding, so accept it knowingly. One finding can cover several links and stays until none of them is flagged |
-| Script run straight from a URL whose content can change (such as `uv run` on a branch link) | VTD-0126 | security | Ship the script inside the skill, or pin the URL to a full commit SHA. Pinning clears this rule, but VTD-0088 can still flag the link |
+| Flagged external URL | VTD-0088 | security | Put the needed content inside the skill, or drop the link. Pinning to a commit or version is good practice for a link you keep, but does not clear this finding. Keeping a flagged link means `B` at best, so accept it knowingly. One finding can cover several links (`detail` lists the sites) and stays until none of them is flagged |
+| Script run straight from a URL whose content can change (such as `uv run` on a branch link) | VTD-0126 | security | Ship the script inside the skill, or pin the URL to the full SHA of a commit you have checked, on GitHub or GitLab. In a URL, a tag or short SHA is not enough. Pinning clears this rule, but VTD-0088 can still flag the link |
 | Cloud instance metadata endpoint probed | VTD-0029 | security | Remove the probe entirely — a skill has no legitimate reason to read cloud metadata endpoints; this is a known credential-theft vector and fires as `critical` |
-| Tools declared that the skill never uses | — | good practice | Drop them. Installers read the tool list, so keep it to what the skill actually calls |
+| Tools declared that the skill never uses | — | good practice | Drop them. Installers read the tool list, so name only the tools the skill actually calls, never a wildcard |
 | Base64 decode-and-use patterns | encoding/obfuscation rules | security | Avoid decode-then-execute flows; if decoding is legitimate, keep the decoded content as inert data, never pipe it to a shell or interpreter |
-| Remote content piped straight to a shell (`curl \| sh`) | remote-exec rules | security | Replace with a pinned, checksum-verified install step. Keep the checksum in its own file next to the script, because a bare hash in quotes can be read as hidden code. Never pipe unreviewed remote output directly into execution |
+| Remote content piped straight to a shell (`curl \| sh`) | remote-exec rules | security | Replace with a pinned, checksum-verified install step. Ship the checksum in its own file inside the skill, because a bare hash in quotes can be read as hidden code. Never pipe unreviewed remote output directly into execution |
 | Credential-shaped strings, or scripts reading known credential paths (cloud provider creds, SSH private keys, container registry configs) | secret-pattern rules | security | Remove real-looking keys/tokens from examples; never read credential files from a skill script. Let a tool's own sign-in supply credentials where it has one (an SDK's default credentials, `gh`, `gcloud`), and use an environment variable for a plain API key |
 | Skill name suspiciously close to a known popular skill | typosquatting rules | security | Rename to something clearly distinct — name-proximity to a popular skill is a recognized supply-chain attack pattern, not a style nitpick |
 | A chain of otherwise-ordinary indicators (credential access, then encoding, then outbound transmission; or remote fetch piped straight to a shell) | chained-signal rules | security | Vettd weighs sequences, not just individual indicators — the difference between careless code and an intentional attack is often visible in the chain. Break the chain: don't decode-then-transmit, don't fetch-then-execute, in a single flow. |
